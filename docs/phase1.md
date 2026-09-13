@@ -28,62 +28,62 @@ are deferred until the S&P 500 pipeline works end-to-end.
 
 ---
 
-## 1.A — Wikipedia S&P 500 history scrape
+## 1.A — Fetch and freeze S&P 500 PIT source
 
-Download and normalise the two Wikipedia tables that together describe S&P
-500 membership: the *current constituents* table and the *selected changes*
-table (dated additions and removals since ~2003).
+Download the maintained PIT membership CSV from `fja05680/sp500` on GitHub
+and commit it as a frozen snapshot. This replaces the originally-planned
+Wikipedia scrape because Wikipedia removed its historical "Selected
+changes" table from the main S&P 500 page — only the current-constituents
+list remains, which is insufficient for PIT reconstruction. The
+`fja05680/sp500` project maintains a compiled ticker-level in/out table
+since 1996 (using multiple sources including archived Wikipedia revisions
+and press releases) and updates it every couple of months.
 
 **Deliverables**
-- `scripts/fetch_sp500_history.py`: one-off script that fetches both tables
-  from `en.wikipedia.org/wiki/List_of_S%26P_500_companies`, parses them, and
-  writes `configs/sp500_current.csv` + `configs/sp500_changes.csv`.
-- CSV files committed to the repo as a **frozen snapshot** — the pipeline
-  does not depend on Wikipedia at runtime. The snapshot date is recorded in
-  a header comment.
-- Regeneration is manual (`uv run python scripts/fetch_sp500_history.py`)
+- `scripts/fetch_sp500_source.py`: one-off script that pulls
+  `sp500_ticker_start_end.csv` from
+  `raw.githubusercontent.com/fja05680/sp500/master/` and writes it verbatim
+  to `configs/sp500_ticker_start_end.csv` with a header comment recording
+  the snapshot date and source URL.
+- Regeneration is manual (`uv run python scripts/fetch_sp500_source.py`)
   and produces a diff for review, not an automatic commit.
 
 **Acceptance**
-- `sp500_current.csv` contains ~500 rows with columns `ticker, name, sector,
-  added_date`.
-- `sp500_changes.csv` contains ~200-400 change events since 2015 with
-  columns `date, added_ticker, removed_ticker, reason`.
-- Parsing test on a fixed sample of Wikipedia HTML (checked into
-  `tests/fixtures/`) produces the expected rows.
-
-**References:** ROADMAP §Phase 1 (universe extension, PIT).
+- `configs/sp500_ticker_start_end.csv` contains ~1200-1400 rows with
+  columns `ticker, start_date, end_date` (schema of the source).
+- Empty `end_date` values indicate the ticker is currently in the index.
+- Header comment records fetch date + source URL.
 
 ---
 
-## 1.B — PIT membership reconstruction
+## 1.B — PIT membership normalisation
 
-Turn the current constituents + changes table into a `(ticker, in_date,
-out_date)` PIT membership table by rolling the current set backward through
-each change event.
+Transform the raw source CSV into our `(ticker, in_date, out_date)` schema,
+clip to the 2015-today window, and overwrite `configs/universe.csv`.
 
 **Deliverables**
-- `src/universe/reconstruct.py`: function
-  `build_pit_membership(current: DataFrame, changes: DataFrame, as_of: date)
-  -> DataFrame`. Handles: ticker never removed (`in_date` = window start),
-  ticker added mid-window (`in_date` = addition), ticker removed
-  mid-window (`out_date` = removal), ticker added-then-removed (both dates
-  set), ticker removed-then-re-added (two rows with distinct
-  `in_date/out_date`).
-- Overwrite `configs/universe.csv` with the reconstructed table. Schema
-  matches the prototype (`ticker, in_date, out_date`) so no changes to
-  `src/universe/pit.py` are required.
-- Header comment in `configs/universe.csv` documents the source date and
-  the reconstruction script.
+- `src/universe/pit_source.py`: function
+  `normalise_sp500_source(raw: DataFrame, window_start: date, window_end:
+  date) -> DataFrame`. Renames `start_date → in_date`, `end_date →
+  out_date`, drops rows whose entire lifetime falls outside the window,
+  clips edges (`in_date = max(in_date, window_start)`, `out_date =
+  min(out_date, window_end)` but only for closed rows).
+- `scripts/build_universe_csv.py`: one-off that reads
+  `sp500_ticker_start_end.csv`, applies the normalisation, and writes
+  `configs/universe.csv` with a header comment documenting the source and
+  window.
+- The existing prototype `configs/universe.csv` is overwritten. Schema is
+  unchanged, so `src/universe/pit.py` requires no code changes.
 
 **Acceptance**
 - `get_universe(2024-06-01)` returns ~500 tickers.
-- Spot-check: `get_universe(2020-11-30)` does **not** include TSLA
-  (added 2020-12-21); `get_universe(2021-01-15)` does.
-- Spot-check: `get_universe(2019-01-01)` does not include a name known to
-  have been added later (e.g. ETSY added 2020-09-21).
-- Unit tests on `build_pit_membership` cover each of the four scenarios
-  above on synthetic input.
+- Spot-check: `get_universe(2020-11-30)` does **not** include TSLA (added
+  2020-12-21); `get_universe(2021-01-15)` does.
+- Spot-check: `get_universe(2019-01-01)` does not include ETSY (added
+  2020-09-21).
+- Unit tests on `normalise_sp500_source` cover: ticker never removed,
+  ticker added mid-window, ticker removed mid-window, ticker fully outside
+  the window (dropped), ticker with re-entry (two rows preserved).
 
 **References:** ROADMAP §Phase 1 (PIT investable universe).
 
