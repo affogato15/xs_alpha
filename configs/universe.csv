@@ -1,0 +1,39 @@
+# xs_alpha investable universe — PROTOTYPE.
+#
+# Schema:
+#   ticker    — Yahoo Finance symbol.
+#   in_date   — first date on which the ticker was investable (ISO). Empty = since data begins.
+#   out_date  — last date on which the ticker was investable (ISO). Empty = still investable.
+#
+# TODO(phase-1): replace this static list with a true point-in-time membership
+# table sourced from Wikipedia S&P 500 history + Kaggle delistings dataset. Until
+# then, this hand-curated ~25-name mega-cap set across sectors is a placeholder
+# so downstream code can be built against a stable interface.
+ticker,in_date,out_date
+AAPL,,
+MSFT,,
+GOOG,,
+AMZN,,
+META,,
+NVDA,,
+TSLA,,
+AVGO,,
+JPM,,
+BAC,,
+V,,
+MA,,
+JNJ,,
+UNH,,
+LLY,,
+ABBV,,
+HD,,
+MCD,,
+NKE,,
+DIS,,
+WMT,,
+PG,,
+KO,,
+XOM,,
+CVX,,
+CAT,,
+HON,,
