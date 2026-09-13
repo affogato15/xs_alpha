@@ -7,6 +7,7 @@ the pure unit tests (a few seconds) and to require the cache populated by
 """
 
 import math
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -15,9 +16,27 @@ from src.settings import BASE_DIR
 
 CACHE_DIR = BASE_DIR / "data" / "ohlcv"
 
+
+def _cache_coverage_ok() -> bool:
+    """True iff the on-disk parquet cache covers the current universe.
+
+    Phase 1 bulk warmup lands in 1.C; between 1.B and 1.C the cache still
+    reflects the 27-ticker prototype while `get_universe` returns ~500
+    names, so we let this smoke test skip rather than fire off hundreds of
+    network fetches in the middle of an ordinary `pytest` run.
+    """
+    if not CACHE_DIR.exists():
+        return False
+    from src.universe.pit import get_universe
+
+    universe = get_universe(date.today())
+    cached = {p.stem for p in CACHE_DIR.glob("*.parquet")}
+    return len(universe) > 0 and cached >= set(universe)
+
+
 pytestmark = pytest.mark.skipif(
-    not CACHE_DIR.exists() or not any(CACHE_DIR.glob("*.parquet")),
-    reason="no OHLCV cache — run scripts/smoke_phase0.py first",
+    not _cache_coverage_ok(),
+    reason="OHLCV cache does not cover the current universe — run bulk warmup first",
 )
 
 

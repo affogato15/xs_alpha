@@ -44,19 +44,43 @@ def _normalise_membership(df: pd.DataFrame) -> pd.DataFrame:
     out["ticker"] = out["ticker"].str.strip()
     out["in_date"] = pd.to_datetime(out["in_date"].replace("", pd.NA), errors="coerce")
     out["out_date"] = pd.to_datetime(out["out_date"].replace("", pd.NA), errors="coerce")
-    if out["ticker"].duplicated().any():
-        dups = out.loc[out["ticker"].duplicated(), "ticker"].tolist()
-        raise ValueError(f"duplicate tickers in membership table: {dups}")
+    _assert_no_overlapping_intervals(out)
     return out
+
+
+def _assert_no_overlapping_intervals(df: pd.DataFrame) -> None:
+    """Multiple rows per ticker are allowed (re-entries), but their
+    [in_date, out_date] ranges must not overlap."""
+    for ticker, group in df.groupby("ticker"):
+        if len(group) < 2:
+            continue
+        sorted_g = group.sort_values("in_date", na_position="first")
+        for prev, curr in zip(sorted_g.itertuples(), sorted_g.iloc[1:].itertuples()):
+            prev_out = prev.out_date
+            curr_in = curr.in_date
+            if pd.isna(prev_out):
+                raise ValueError(
+                    f"ticker {ticker!r}: earlier row has open out_date but a later row exists"
+                )
+            if not pd.isna(curr_in) and curr_in <= prev_out:
+                raise ValueError(
+                    f"ticker {ticker!r}: overlapping intervals "
+                    f"(prev out_date={prev_out.date()}, next in_date={curr_in.date()})"
+                )
 
 
 def get_universe(
     as_of: date, *, membership: pd.DataFrame | None = None
 ) -> list[str]:
-    """Return the sorted list of tickers investable at `as_of`."""
+    """Return the sorted list of tickers investable at `as_of`.
+
+    A ticker with multiple rows (re-entered the index) is returned if *any*
+    of its intervals contains `as_of`. Returned list is de-duplicated.
+    """
     df = _load_membership_from_csv() if membership is None else _normalise_membership(membership)
     ts = pd.Timestamp(as_of)
     active = (df["in_date"].isna() | (df["in_date"] <= ts)) & (
         df["out_date"].isna() | (df["out_date"] >= ts)
     )
-    return sorted(df.loc[active, "ticker"].tolist())
+    tickers = df.loc[active, "ticker"].unique().tolist()
+    return sorted(tickers)
