@@ -16,6 +16,7 @@ dependencies = [
     "xgboost>=2.0,<3",
     "lightgbm>=4.3,<5",
     "colorlog>=6.8,<7",
+    "lxml>=5.0,<7",
 ]
 
 [dependency-groups]
