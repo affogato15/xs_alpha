@@ -35,8 +35,10 @@ measurable signal on this universe.
 
 Both CIs **cross zero**. Neither model is statistically distinguishable
 from a null predictor at the 5% level *when only aggregate IC is
-inspected*. LightGBM's CI is tilted higher and its lower bound is close
-to zero (−0.004), so the underlying signal is not zero — just noisy.
+inspected*. LightGBM's CI is tilted higher, but because the interval
+crosses zero the current data are compatible with both a small positive
+signal AND with zero signal. The development sample is insufficient to
+establish a robust positive aggregate IC.
 
 ### Top-decile monthly portfolio, net of costs
 
@@ -47,6 +49,12 @@ to zero (−0.004), so the underlying signal is not zero — just noisy.
 
 LightGBM's net Sharpe CI **narrowly excludes zero on the lower side**
 (0.06). Ridge's crosses zero comfortably.
+
+**Important caveat** (added post-review): a positive strategy Sharpe is
+not evidence of alpha. A passive equity portfolio already has positive
+expected return and Sharpe. The economically relevant test is whether
+`Sharpe_ML > Sharpe_benchmark` — Phase 3 introduces Delta-Sharpe /
+Delta-IC bootstrap infrastructure to make this an acceptance gate.
 
 ### Deflated Sharpe
 
