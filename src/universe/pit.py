@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from datetime import date
 from functools import lru_cache
+from typing import Iterable
 
 import pandas as pd
 
@@ -70,12 +71,19 @@ def _assert_no_overlapping_intervals(df: pd.DataFrame) -> None:
 
 
 def get_universe(
-    as_of: date, *, membership: pd.DataFrame | None = None
+    as_of: date,
+    *,
+    membership: pd.DataFrame | None = None,
+    liquid_tickers: Iterable[str] | None = None,
 ) -> list[str]:
     """Return the sorted list of tickers investable at `as_of`.
 
     A ticker with multiple rows (re-entered the index) is returned if *any*
     of its intervals contains `as_of`. Returned list is de-duplicated.
+
+    `liquid_tickers`, if provided, intersects PIT membership with a caller-
+    supplied liquidity screen. Typically produced via
+    `src.universe.liquidity.liquid_tickers_at(mask, as_of)`.
     """
     df = _load_membership_from_csv() if membership is None else _normalise_membership(membership)
     ts = pd.Timestamp(as_of)
@@ -83,4 +91,7 @@ def get_universe(
         df["out_date"].isna() | (df["out_date"] >= ts)
     )
     tickers = df.loc[active, "ticker"].unique().tolist()
+    if liquid_tickers is not None:
+        allowed = set(liquid_tickers)
+        tickers = [t for t in tickers if t in allowed]
     return sorted(tickers)
