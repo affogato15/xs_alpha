@@ -70,6 +70,22 @@ def _assert_no_overlapping_intervals(df: pd.DataFrame) -> None:
                 )
 
 
+def universe_union(window_start: date, window_end: date) -> list[str]:
+    """Sorted union of tickers active at any point in ``[window_start, window_end]``.
+
+    Useful when a caller (backtest, warmup script) needs the *pool of all names
+    that ever appear in the universe during the window*, as opposed to
+    ``get_universe(as_of)`` which returns only names active on a specific date.
+    """
+    df = _load_membership_from_csv()
+    ws = pd.Timestamp(window_start)
+    we = pd.Timestamp(window_end)
+    in_lower = df["in_date"].fillna(pd.Timestamp("1900-01-01"))
+    out_upper = df["out_date"].fillna(pd.Timestamp("2100-01-01"))
+    active_at_any_point = (in_lower <= we) & (out_upper >= ws)
+    return sorted(df.loc[active_at_any_point, "ticker"].unique().tolist())
+
+
 def get_universe(
     as_of: date,
     *,

@@ -19,22 +19,10 @@ import sys
 import time
 from datetime import date
 
-import pandas as pd
-
 from src.data.ohlcv import get_ohlcv
-from src.universe.pit import _load_membership_from_csv
+from src.universe.pit import universe_union
 
 DEFAULT_WINDOW_START = date(2015, 1, 1)
-
-
-def resolve_universe_union(window_start: date, window_end: date) -> list[str]:
-    """Union of tickers active anywhere in [window_start, window_end]."""
-    df = _load_membership_from_csv().copy()
-    df["in_date"] = df["in_date"].fillna(pd.Timestamp("1900-01-01"))
-    df["out_date"] = df["out_date"].fillna(pd.Timestamp("2100-01-01"))
-    ws, we = pd.Timestamp(window_start), pd.Timestamp(window_end)
-    active_at_any_point = (df["in_date"] <= we) & (df["out_date"] >= ws)
-    return sorted(df.loc[active_at_any_point, "ticker"].unique().tolist())
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -58,7 +46,7 @@ def main(argv: list[str] | None = None) -> int:
 
     window_end = args.window_end or date.today()
 
-    tickers = resolve_universe_union(args.window_start, window_end)
+    tickers = universe_union(args.window_start, window_end)
     if args.include_spy and "SPY" not in tickers:
         tickers = tickers + ["SPY"]
 
