@@ -25,7 +25,7 @@ import pandas as pd
 from src.benchmarks import benchmark_report, build_suite, long_to_wide_close
 from src.costs import apply_costs, turnover_from_weights
 from src.data.ohlcv import get_ohlcv
-from src.features.build import load_or_build_feature_matrix
+from src.features.build import PHASE_2_FEATURES, load_or_build_feature_matrix
 from src.features.targets import (
     TARGET_HORIZON,
     load_or_build_targets,
@@ -126,7 +126,7 @@ def run(verbose: bool = True) -> dict[str, Any]:
     prices = long_to_wide_close(long_df)
     volume = long_df.pivot(index="date", columns="ticker", values="volume").sort_index()
 
-    features = load_or_build_feature_matrix(prices, volume)
+    features = load_or_build_feature_matrix(prices, volume, feature_names=PHASE_2_FEATURES)
     pit = pit_membership_matrix(prices.index, list(prices.columns))
     targets_df = load_or_build_targets(prices, pit_membership=pit)
     target = targets_df[f"target_h{TARGET_HORIZON}"]
