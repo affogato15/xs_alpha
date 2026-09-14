@@ -1,0 +1,20 @@
+{
+  "method": "M2_invvol",
+  "freq": "monthly",
+  "long_only_sharpe": 0.7829061491725575,
+  "long_only_sharpe_ci": [
+    0.08986959240504455,
+    1.4978512687494274
+  ],
+  "long_short_sharpe": 0.34346076633946443,
+  "long_short_sharpe_ci": [
+    -0.35247305437416593,
+    1.0204965274549236
+  ],
+  "delta_ls_vs_long_only": {
+    "mean": -0.43815206776834625,
+    "ci_low": -1.0557394701986016,
+    "ci_high": 0.1848885167301631
+  },
+  "borrow_fee_bps_annual": 15.0
+}
