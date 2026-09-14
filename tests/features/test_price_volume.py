@@ -3,9 +3,13 @@ import pandas as pd
 import pytest
 
 from src.features.price_volume import (
+    amihud_illiquidity,
     bollinger_position,
+    distance_from_52w_high,
     log_return,
     realized_vol,
+    return_kurt,
+    return_skew,
     rsi_like,
     volume_ratio,
 )
@@ -158,3 +162,142 @@ def test_volume_ratio_rejects_short_ge_long():
 def test_volume_ratio_is_causal():
     vol = _synth_volume(200, ["A", "B"])
     assert_feature_lookback(lambda df: volume_ratio(df, 5, 60).stack(future_stack=True), vol)
+
+
+# ---- distance_from_52w_high ----------------------------------------------
+
+
+def test_dist_52w_high_zero_at_peak():
+    """Monotonic uptrend puts every point at its own rolling-max → dist = 0."""
+    prices = pd.DataFrame({"A": np.arange(1, 30, dtype=float)}, index=pd.bdate_range("2020-01-02", periods=29))
+    d = distance_from_52w_high(prices, lookback=10).dropna()
+    np.testing.assert_allclose(d.to_numpy(), 0.0)
+
+
+def test_dist_52w_high_negative_after_pullback():
+    prices = pd.DataFrame(
+        {"A": list(np.arange(1, 21, dtype=float)) + [15.0, 12.0, 10.0]},
+        index=pd.bdate_range("2020-01-02", periods=23),
+    )
+    d = distance_from_52w_high(prices, lookback=10)
+    last = d.iloc[-1, 0]
+    # rolling_max(last 10 days) is 20; current is 10 → dist = 10/20 - 1 = -0.5
+    assert last == pytest.approx(-0.5)
+
+
+def test_dist_52w_high_is_causal():
+    prices = _synth_prices(400, ["A", "B"])
+    assert_feature_lookback(
+        lambda df: distance_from_52w_high(df, 252).stack(future_stack=True), prices
+    )
+
+
+# ---- return_skew ---------------------------------------------------------
+
+
+def test_return_skew_finite_on_random_walk():
+    prices = _synth_prices(200, ["A", "B"])
+    s = return_skew(prices, lookback=60).dropna()
+    assert not s.empty
+    assert np.isfinite(s.to_numpy()).all()
+    # Random walk returns have skew close to zero, but noise can push it
+    # around; just check magnitudes are reasonable.
+    assert (s.to_numpy() > -3).all() and (s.to_numpy() < 3).all()
+
+
+def test_return_skew_positive_for_right_tailed():
+    rng = np.random.default_rng(0)
+    # Log-normal-ish: mostly small returns, occasional large positive spikes
+    r = rng.standard_normal(500) * 0.01
+    r[::20] += 0.10  # inject positive spikes every 20 days
+    prices = pd.DataFrame(
+        {"A": np.cumprod([100.0] + list(1 + r))},
+        index=pd.bdate_range("2020-01-02", periods=len(r) + 1),
+    )
+    s = return_skew(prices, lookback=100).dropna()
+    assert s.iloc[-1, 0] > 0.5
+
+
+def test_return_skew_is_causal():
+    prices = _synth_prices(200, ["A", "B"])
+    assert_feature_lookback(
+        lambda df: return_skew(df, 60).stack(future_stack=True), prices
+    )
+
+
+# ---- return_kurt ---------------------------------------------------------
+
+
+def test_return_kurt_positive_for_fat_tails():
+    rng = np.random.default_rng(0)
+    # Student-t heavy tails
+    r = rng.standard_t(df=3, size=500) * 0.01
+    prices = pd.DataFrame(
+        {"A": np.cumprod([100.0] + list(1 + r))},
+        index=pd.bdate_range("2020-01-02", periods=len(r) + 1),
+    )
+    k = return_kurt(prices, lookback=200).dropna()
+    # Excess kurtosis > 0 (Student-t df=3 has infinite theoretical kurt)
+    assert k.iloc[-1, 0] > 0.5
+
+
+def test_return_kurt_near_zero_for_gaussian():
+    rng = np.random.default_rng(0)
+    r = rng.standard_normal(2000) * 0.01
+    prices = pd.DataFrame(
+        {"A": np.cumprod([100.0] + list(1 + r))},
+        index=pd.bdate_range("2020-01-02", periods=len(r) + 1),
+    )
+    k = return_kurt(prices, lookback=1000).dropna()
+    # Excess kurt of Gaussian is 0; with 1000 obs finite-sample bias is small.
+    assert abs(k.iloc[-1, 0]) < 0.5
+
+
+def test_return_kurt_is_causal():
+    prices = _synth_prices(200, ["A", "B"])
+    assert_feature_lookback(
+        lambda df: return_kurt(df, 60).stack(future_stack=True), prices
+    )
+
+
+# ---- amihud_illiquidity --------------------------------------------------
+
+
+def test_amihud_zero_return_gives_zero_illiquidity():
+    prices = pd.DataFrame({"A": [100.0] * 50}, index=pd.bdate_range("2020-01-02", periods=50))
+    volume = pd.DataFrame({"A": [1_000_000] * 50}, index=prices.index)
+    illiq = amihud_illiquidity(prices, volume, lookback=20).dropna()
+    assert (illiq.to_numpy() == 0).all()
+
+
+def test_amihud_higher_volume_gives_lower_illiquidity():
+    """Same return path but higher volume → lower Amihud."""
+    idx = pd.bdate_range("2020-01-02", periods=50)
+    prices = pd.DataFrame({"A": np.linspace(100, 105, 50), "B": np.linspace(100, 105, 50)}, index=idx)
+    volume = pd.DataFrame({"A": [1_000_000] * 50, "B": [10_000_000] * 50}, index=idx)
+    illiq = amihud_illiquidity(prices, volume, lookback=20).dropna()
+    assert (illiq["A"] > illiq["B"]).all()
+
+
+def test_amihud_zero_volume_produces_nan():
+    idx = pd.bdate_range("2020-01-02", periods=30)
+    prices = pd.DataFrame({"A": np.linspace(100, 110, 30)}, index=idx)
+    volume = pd.DataFrame({"A": [0.0] * 30}, index=idx)
+    illiq = amihud_illiquidity(prices, volume, lookback=20)
+    assert illiq.isna().all().all()
+
+
+def test_amihud_is_causal():
+    prices = _synth_prices(200, ["A", "B"])
+    volume = _synth_volume(200, ["A", "B"])
+
+    def _fn(combined):
+        # combined is a wide DataFrame; we split it via index/columns convention.
+        # For the causality test we take BOTH prices and volume from the same
+        # slice, so wrap them jointly in a MultiIndex-column frame.
+        p = combined["price"]
+        v = combined["volume"]
+        return amihud_illiquidity(p, v, 20).stack(future_stack=True)
+
+    combined = pd.concat({"price": prices, "volume": volume}, axis=1)
+    assert_feature_lookback(_fn, combined)

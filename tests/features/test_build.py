@@ -42,11 +42,13 @@ def test_compute_raw_features_produces_one_frame_per_spec():
 
 
 def test_build_matrix_columns_and_index():
-    prices, volume = _synth(200, ["A", "B", "C"])
+    prices, volume = _synth(300, ["A", "B", "C"])
     mat = build_feature_matrix(prices, volume)
-    # 9 raw + 9 xs_rank + 9 xs_zscore = 27 columns
-    assert mat.shape[1] == 27
+    # N raw + N xs_rank + N xs_zscore
+    n_raw = len(RAW_FEATURE_SPEC)
+    assert mat.shape[1] == 3 * n_raw
     assert set(mat.columns) >= {"log_return_1", "xs_rank_log_return_1", "xs_zscore_log_return_1"}
+    assert {"dist_52w_high", "return_skew_60", "return_kurt_60", "amihud_illiq_20"} <= set(mat.columns)
     assert list(mat.index.names) == ["date", "ticker"]
 
 
@@ -57,16 +59,16 @@ def test_build_matrix_without_xs():
 
 
 def test_xs_rank_row_mean_around_half():
-    prices, volume = _synth(150, [f"T{i}" for i in range(20)])
+    # 300 days to clear the 252-day dist_52w_high warmup
+    prices, volume = _synth(300, [f"T{i}" for i in range(20)])
     mat = build_feature_matrix(prices, volume).dropna()
-    # Take one date's slice; xs_rank_log_return_1 row mean should be ~0.5
     a_date = mat.index.get_level_values("date").unique()[10]
     slice_ = mat.xs(a_date, level=0)["xs_rank_log_return_1"]
     assert 0.4 < slice_.mean() < 0.6
 
 
 def test_xs_zscore_row_mean_around_zero():
-    prices, volume = _synth(150, [f"T{i}" for i in range(20)])
+    prices, volume = _synth(300, [f"T{i}" for i in range(20)])
     mat = build_feature_matrix(prices, volume).dropna()
     a_date = mat.index.get_level_values("date").unique()[10]
     slice_ = mat.xs(a_date, level=0)["xs_zscore_log_return_1"]
