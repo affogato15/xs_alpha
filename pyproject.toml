@@ -19,6 +19,8 @@ dependencies = [
     "lxml>=5.0,<7",
     "scikit-learn>=1.4,<2",
     "statsmodels>=0.14,<1",
+    "cvxpy>=1.5,<2",
+    "clarabel>=0.7,<1",
 ]
 
 [dependency-groups]
