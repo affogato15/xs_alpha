@@ -36,6 +36,17 @@ DEFAULT_HORIZONS = [1, 5, 10, 20, 40, 60, 120]
 DEFAULT_MIN_UNIVERSE_SIZE = 10
 TARGETS_DIR = BASE_DIR / "data" / "features"
 
+# Target horizon (trading days) used by Phase 2 model training.
+#
+# Chosen from the signal-decay analysis in `scripts/signal_decay.py` and
+# documented in `docs/phase2_signal_decay.md`. h=20 sits at a practical
+# operating point: reversal-signal IC is +0.019 (t=+5.10) — same order of
+# magnitude as the h=40 peak of +0.022 (t=+6.23) but with more non-
+# overlapping validation blocks and one calendar-month rebalance
+# convention that maps cleanly to standard cross-sectional literature.
+TARGET_HORIZON = 20
+assert TARGET_HORIZON in DEFAULT_HORIZONS
+
 
 def pit_membership_matrix(
     dates: pd.DatetimeIndex, tickers: list[str]
