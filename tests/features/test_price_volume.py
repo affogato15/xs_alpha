@@ -6,10 +6,13 @@ from src.features.price_volume import (
     amihud_illiquidity,
     bollinger_position,
     distance_from_52w_high,
+    idio_vol,
     log_return,
+    momentum_12_1,
     realized_vol,
     return_kurt,
     return_skew,
+    rolling_beta,
     rsi_like,
     volume_ratio,
 )
@@ -301,3 +304,107 @@ def test_amihud_is_causal():
 
     combined = pd.concat({"price": prices, "volume": volume}, axis=1)
     assert_feature_lookback(_fn, combined)
+
+
+# ---- momentum_12_1 -------------------------------------------------------
+
+
+def test_momentum_12_1_matches_manual():
+    """momentum_12_1 at t: log(P_{t-21} / P_{t-252})."""
+    n = 300
+    prices = pd.DataFrame(
+        {"A": np.linspace(100, 200, n)}, index=pd.bdate_range("2020-01-02", periods=n)
+    )
+    m = momentum_12_1(prices).dropna()
+    # At the last row: log(prices[-22] / prices[-253])
+    last_val = m.iloc[-1, 0]
+    expected = np.log(prices.iloc[-22, 0] / prices.iloc[-253, 0])
+    assert last_val == pytest.approx(expected)
+
+
+def test_momentum_12_1_rejects_bad_lookbacks():
+    prices = pd.DataFrame({"A": np.linspace(100, 110, 300)})
+    with pytest.raises(ValueError, match="short_lookback"):
+        momentum_12_1(prices, long_lookback=252, short_lookback=252)
+    with pytest.raises(ValueError, match="short_lookback"):
+        momentum_12_1(prices, long_lookback=252, short_lookback=0)
+
+
+def test_momentum_12_1_is_causal():
+    prices = _synth_prices(400, ["A", "B"])
+    assert_feature_lookback(
+        lambda p: momentum_12_1(p).stack(future_stack=True), prices
+    )
+
+
+# ---- rolling_beta and idio_vol -----------------------------------------
+
+
+def _synth_with_market(n: int, tickers: list[str], target_betas: dict[str, float], seed: int = 0):
+    idx = pd.bdate_range("2020-01-02", periods=n, name="date")
+    rng = np.random.default_rng(seed)
+    market_r = rng.normal(0.0005, 0.01, size=n - 1)
+    market_prices = pd.Series(
+        np.cumprod([100.0] + list(1 + market_r)), index=idx, name="market"
+    )
+    data = {}
+    for t in tickers:
+        b = target_betas.get(t, 1.0)
+        idio_r = rng.normal(0, 0.005, size=n - 1)
+        r = b * market_r + idio_r
+        data[t] = np.cumprod([100.0] + list(1 + r))
+    prices = pd.DataFrame(data, index=idx)
+    return prices, market_prices
+
+
+def test_rolling_beta_recovers_true_beta():
+    prices, market = _synth_with_market(300, ["HIGH_B", "LOW_B"], {"HIGH_B": 1.5, "LOW_B": 0.5})
+    b = rolling_beta(prices, market, lookback=100).dropna()
+    # Beta of a ticker that literally uses β=X plus small idio noise ≈ X
+    assert b["HIGH_B"].iloc[-1] == pytest.approx(1.5, abs=0.15)
+    assert b["LOW_B"].iloc[-1] == pytest.approx(0.5, abs=0.15)
+
+
+def test_rolling_beta_of_market_is_one():
+    n = 200
+    idx = pd.bdate_range("2020-01-02", periods=n)
+    rng = np.random.default_rng(0)
+    market_r = rng.normal(0, 0.01, size=n - 1)
+    market_prices = pd.Series(np.cumprod([100.0] + list(1 + market_r)), index=idx)
+    tracker = pd.DataFrame({"M": market_prices.values}, index=idx)  # exact copy
+    b = rolling_beta(tracker, market_prices, lookback=60).dropna()
+    assert (b["M"].abs() - 1.0).abs().max() < 1e-6
+
+
+def test_rolling_beta_is_causal():
+    prices, market = _synth_with_market(300, ["A", "B"], {"A": 1.0, "B": 1.0})
+    assert_feature_lookback(
+        lambda p: rolling_beta(p, market, 60).stack(future_stack=True), prices
+    )
+
+
+def test_idio_vol_near_zero_for_market_tracker():
+    n = 200
+    idx = pd.bdate_range("2020-01-02", periods=n)
+    rng = np.random.default_rng(0)
+    market_r = rng.normal(0, 0.01, size=n - 1)
+    market_prices = pd.Series(np.cumprod([100.0] + list(1 + market_r)), index=idx)
+    tracker = pd.DataFrame({"M": market_prices.values}, index=idx)
+    iv = idio_vol(tracker, market_prices, lookback=60).dropna()
+    # Perfect market tracker has zero idiosyncratic vol
+    assert iv["M"].max() < 1e-6
+
+
+def test_idio_vol_positive_for_noisy_ticker():
+    prices, market = _synth_with_market(300, ["NOISY"], {"NOISY": 1.0}, seed=0)
+    iv = idio_vol(prices, market, lookback=60).dropna()
+    # We used idio_r std=0.005 per day → annualised ≈ 0.005 × sqrt(252) ≈ 0.079
+    val = iv["NOISY"].iloc[-1]
+    assert 0.05 < val < 0.15
+
+
+def test_idio_vol_is_causal():
+    prices, market = _synth_with_market(300, ["A", "B"], {"A": 1.0, "B": 1.5})
+    assert_feature_lookback(
+        lambda p: idio_vol(p, market, 60).stack(future_stack=True), prices
+    )

@@ -132,3 +132,80 @@ def amihud_illiquidity(
     dollar_vol = (prices * volume).replace(0, np.nan)
     illiq = daily_ret_abs / dollar_vol
     return illiq.rolling(lookback).mean()
+
+
+def momentum_12_1(
+    prices: pd.DataFrame,
+    long_lookback: int = 252,
+    short_lookback: int = 21,
+) -> pd.DataFrame:
+    """12-1 month momentum: `log(P_{t-short_lookback} / P_{t-long_lookback})`.
+
+    The canonical Jegadeesh-Titman (1993) momentum signal: return over the
+    past 12 months excluding the most recent 1 month, to sidestep short-
+    term reversal (Jegadeesh 1990) contamination.
+
+    Phase 3.1 decile analysis found this signal has NEGATIVE aggregate rank
+    IC on our 2015-2024 S&P 500 window (D10 − D1 = −0.53% per 20-day
+    period). The feature is included anyway; downstream models can learn
+    the sign.
+    """
+    if long_lookback <= short_lookback:
+        raise ValueError(
+            f"long_lookback ({long_lookback}) must exceed short_lookback ({short_lookback})"
+        )
+    if short_lookback < 1:
+        raise ValueError(f"short_lookback must be >= 1, got {short_lookback}")
+    return np.log(prices.shift(short_lookback) / prices.shift(long_lookback))
+
+
+def rolling_beta(
+    prices: pd.DataFrame,
+    market_prices: pd.Series,
+    lookback: int = 60,
+) -> pd.DataFrame:
+    """Rolling regression coefficient of daily log returns on the market.
+
+    For each ticker `i` at each date `t`:
+        β_{i,t} = cov(r_i, r_M | last `lookback` days) / var(r_M | last `lookback`)
+
+    `market_prices` is a single-ticker close series (usually SPY). Uses
+    `pandas.rolling.cov(other=Series)` and `rolling.var()` — both default to
+    ddof=1 for consistent unbiased estimators.
+    """
+    if lookback < 2:
+        raise ValueError(f"lookback must be >= 2, got {lookback}")
+    daily_r = np.log(prices / prices.shift(1))
+    market_r = np.log(market_prices / market_prices.shift(1)).reindex(daily_r.index)
+    cov = daily_r.rolling(lookback).cov(market_r)
+    var_m = market_r.rolling(lookback).var()
+    return cov.div(var_m, axis=0)
+
+
+def idio_vol(
+    prices: pd.DataFrame,
+    market_prices: pd.Series,
+    lookback: int = 60,
+) -> pd.DataFrame:
+    """Annualised idiosyncratic volatility — std of residuals from a
+    rolling market-model regression, computed via variance decomposition.
+
+    Given rolling `β_{i,t}` from `rolling_beta`:
+        Var(r_i) = β_{i,t}² · Var(r_M) + Var(ε_i)
+        idio_vol_{i,t} = sqrt(Var(ε_i)) × sqrt(252)
+
+    Provides a signal orthogonal to `realized_vol` (which is total vol,
+    not idio-specific).
+    """
+    if lookback < 2:
+        raise ValueError(f"lookback must be >= 2, got {lookback}")
+    daily_r = np.log(prices / prices.shift(1))
+    market_r = np.log(market_prices / market_prices.shift(1))
+    market_r = market_r.reindex(daily_r.index)
+
+    beta = rolling_beta(prices, market_prices, lookback)
+    var_r = daily_r.rolling(lookback).var()
+    var_m = market_r.rolling(lookback).var()
+
+    var_idio = (var_r - beta.pow(2).mul(var_m, axis=0)).clip(lower=0)
+    return var_idio.pow(0.5) * np.sqrt(252)
