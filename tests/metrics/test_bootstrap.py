@@ -83,3 +83,57 @@ def test_bootstrap_ic_on_independent_preds_ci_contains_zero():
 
     r = block_bootstrap_ic(preds, targets, n_iters=1000, block_len=5)
     assert r.ci_low < 0 < r.ci_high
+
+
+# ---- Delta bootstraps ---------------------------------------------------
+
+
+def test_delta_sharpe_identical_series_ci_tight_around_zero():
+    """Paired delta bootstrap on two identical series → mean ≈ 0, CI tight."""
+    from src.metrics.bootstrap import block_bootstrap_delta_sharpe
+    rng = np.random.default_rng(0)
+    returns = pd.Series(rng.normal(0.001, 0.02, size=500))
+    r = block_bootstrap_delta_sharpe(returns, returns, n_iters=1000, block_len=5)
+    assert abs(r.mean) < 1e-9
+    assert r.ci_high - r.ci_low < 0.01
+
+
+def test_delta_sharpe_a_dominates_b_ci_excludes_zero():
+    """When series A has a real edge over B, the paired CI excludes zero."""
+    from src.metrics.bootstrap import block_bootstrap_delta_sharpe
+    rng = np.random.default_rng(0)
+    n = 1500
+    common_noise = rng.normal(0, 0.01, size=n)
+    a = pd.Series(0.001 + common_noise + rng.normal(0, 0.005, size=n))   # positive drift
+    b = pd.Series(0.0000 + common_noise + rng.normal(0, 0.005, size=n))  # zero drift
+    r = block_bootstrap_delta_sharpe(a, b, n_iters=1000, block_len=5)
+    assert r.ci_low > 0, f"CI [{r.ci_low}, {r.ci_high}] should exclude zero"
+
+
+def test_delta_scalar_shape_mismatch_raises():
+    from src.metrics.bootstrap import block_bootstrap_delta_scalar
+    import numpy as np
+    with pytest.raises(ValueError, match="shape"):
+        block_bootstrap_delta_scalar(
+            np.arange(10, dtype=float),
+            np.arange(20, dtype=float),
+            np.mean,
+            n_iters=100,
+            block_len=1,
+        )
+
+
+def test_delta_ic_paired_bootstrap():
+    """Two IC series where model_a has higher aggregate IC → paired CI positive."""
+    from src.metrics.bootstrap import block_bootstrap_delta_ic
+    rng = np.random.default_rng(0)
+    dates = pd.date_range("2024-01-01", periods=200)
+    tickers = [f"T{i}" for i in range(20)]
+    idx = pd.MultiIndex.from_product([dates, tickers], names=["date", "ticker"])
+    targets = pd.Series(rng.standard_normal(len(idx)), index=idx)
+    # model_a is 0.3-correlated with targets, model_b is 0.05-correlated
+    preds_a = pd.Series(0.3 * targets + 0.95 * pd.Series(rng.standard_normal(len(idx)), index=idx), index=idx)
+    preds_b = pd.Series(0.05 * targets + 0.99 * pd.Series(rng.standard_normal(len(idx)), index=idx), index=idx)
+    r = block_bootstrap_delta_ic(preds_a, preds_b, targets, n_iters=500, block_len=5)
+    assert r.mean > 0
+    assert r.ci_low > 0, f"Delta-IC CI [{r.ci_low}, {r.ci_high}] should exclude zero"

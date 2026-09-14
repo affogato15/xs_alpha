@@ -37,7 +37,7 @@ def placebo_strategy_test(
     y_train: pd.Series,
     X_val: pd.DataFrame,
     y_val: pd.Series,
-    n_iters: int = 100,
+    n_iters: int = 200,
     metric_fn: Callable[[pd.Series, pd.Series], float] | None = None,
     seed: int = 0,
 ) -> PlaceboResult:
