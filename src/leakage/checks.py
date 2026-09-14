@@ -160,11 +160,25 @@ def _select_at_date(s: pd.Series, t):
 
 def _assert_equal_at_t(full_val, trunc_val, *, t, atol: float) -> None:
     if isinstance(full_val, pd.Series):
-        # Align on inner index (tickers); compare values only, NaN==NaN allowed.
         aligned_full, aligned_trunc = full_val.align(trunc_val, join="inner")
-        diff = (aligned_full - aligned_trunc).abs()
-        max_diff = float(np.nanmax(diff.to_numpy())) if len(diff) else 0.0
-        if not np.isfinite(max_diff) or max_diff > atol:
+        if len(aligned_full) == 0:
+            return
+        # NaN in one but not the other is a mismatch (future data was needed
+        # to fill it). Both NaN is fine.
+        mismatch_nan = aligned_full.isna() ^ aligned_trunc.isna()
+        if mismatch_nan.any():
+            offenders = aligned_full.index[mismatch_nan].tolist()
+            raise AssertionError(
+                f"feature_fn NaN mismatch at {t}: {offenders[:5]}"
+            )
+        if not np.allclose(
+            aligned_full.to_numpy(),
+            aligned_trunc.to_numpy(),
+            atol=atol,
+            equal_nan=True,
+        ):
+            diff = (aligned_full - aligned_trunc).abs()
+            max_diff = float(diff.max(skipna=True))
             raise AssertionError(
                 f"feature_fn uses future data at {t}: "
                 f"max |full - truncated| = {max_diff}"
