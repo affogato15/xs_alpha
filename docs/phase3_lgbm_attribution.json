@@ -1,0 +1,30 @@
+{
+  "return_correlations": {
+    "equal_weight": 0.9028509735888038,
+    "spy": 0.8366081872449367,
+    "naive_blend": 0.8112299311304377,
+    "low_vol": 0.6824281743073662,
+    "momentum_12_1": 0.6516271232809815
+  },
+  "holdings_overlap": {
+    "with_momentum_12_1_top10": 0.09933415887527906,
+    "with_low_vol_bottom20": 0.25605823607857736,
+    "n_months": 94
+  },
+  "factor_regression": {
+    "n_obs": 1954,
+    "r_squared": 0.7210750262024497,
+    "alpha_daily": 0.00019825448165037093,
+    "alpha_annual": 0.049960129375893475,
+    "alpha_annual_ci_95": [
+      -0.048976732846505056,
+      0.1507151099611793
+    ],
+    "betas": {
+      "spy": 1.7627189826158036,
+      "momentum_12_1": -0.28558356170361443,
+      "low_vol": -0.24782609436537337
+    },
+    "alpha_ci_excludes_zero": false
+  }
+}
